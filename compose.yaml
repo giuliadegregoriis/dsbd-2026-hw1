@@ -1,0 +1,149 @@
+# Paper trading: users, market-data, portfolio e orders, ognuno con il proprio PostgreSQL
+name: paper-trading
+
+services:
+  users:
+    build: ./users                       # il build context, con ./users/Dockerfile
+    image: users:1.0
+    ports:
+      - "8001:8001"
+    environment:
+      DATABASE_URL: postgresql+psycopg://trading:${POSTGRES_PASSWORD}@db-users:5432/users
+    networks:
+      - default                          # con gli altri servizi, che lo chiamano
+      - users-db                         # con il suo database
+    depends_on:
+      db-users:
+        condition: service_healthy       # aspetta l'healthcheck di db-users
+    restart: on-failure                  # il database può ancora cadere dopo
+
+  market-data:
+    build: ./market-data
+    image: market-data:1.0
+    ports:
+      - "8002:8002"
+    environment:
+      DATABASE_URL: postgresql+psycopg://trading:${POSTGRES_PASSWORD}@db-market-data:5432/marketdata
+      USERS_URL: http://users:8001       # il nome del servizio, risolto sulla rete default
+      TWELVEDATA_API_KEY: ${TWELVEDATA_API_KEY:-}
+    networks:
+      - default
+      - marketdata-db
+    depends_on:
+      db-market-data:                    # users è chiamato a ogni richiesta, non all'avvio
+        condition: service_healthy
+    restart: on-failure
+
+  portfolio:
+    build: ./portfolio
+    image: portfolio:1.0
+    ports:
+      - "8003:8003"                      # HTTP; il gRPC (50051) si aggiunge al passo 5
+    environment:
+      DATABASE_URL: postgresql+psycopg://trading:${POSTGRES_PASSWORD}@db-portfolio:5432/portfolio
+      USERS_URL: http://users:8001
+    networks:
+      - default
+      - portfolio-db
+    depends_on:
+      db-portfolio:
+        condition: service_healthy
+    restart: on-failure
+
+  orders:
+    build: ./orders
+    image: orders:1.0
+    ports:
+      - "8004:8004"
+    environment:
+      DATABASE_URL: postgresql+psycopg://trading:${POSTGRES_PASSWORD}@db-orders:5432/orders
+      USERS_URL: http://users:8001
+      MARKETDATA_URL: http://market-data:8002
+      PORTFOLIO_GRPC_ADDR: portfolio:50051
+    networks:
+      - default
+      - orders-db
+    depends_on:
+      db-orders:
+        condition: service_healthy
+    restart: on-failure
+
+  db-users:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: trading
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set it in .env}   # errore se manca o è vuota
+      POSTGRES_DB: users
+    volumes:
+      - users-data:/var/lib/postgresql/data
+    networks:
+      - users-db                         # non su default: gli altri servizi non lo raggiungono
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "trading"]
+      interval: 5s                       # ogni quanto gira il test
+      timeout: 3s                        # quanto può durare un test
+      retries: 5                         # fallimenti di fila prima di unhealthy
+      start_period: 10s                  # i fallimenti in questo tempo non contano
+
+  db-market-data:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: trading
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set it in .env}
+      POSTGRES_DB: marketdata
+    volumes:
+      - marketdata-data:/var/lib/postgresql/data
+    networks:
+      - marketdata-db
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "trading"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
+  db-portfolio:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: trading
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set it in .env}
+      POSTGRES_DB: portfolio
+    volumes:
+      - portfolio-data:/var/lib/postgresql/data
+    networks:
+      - portfolio-db
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "trading"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
+  db-orders:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: trading
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set it in .env}
+      POSTGRES_DB: orders
+    volumes:
+      - orders-data:/var/lib/postgresql/data
+    networks:
+      - orders-db
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "trading"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
+networks:                                # default viene creata comunque
+  users-db:
+  marketdata-db:
+  portfolio-db:
+  orders-db:
+
+volumes:
+  users-data:
+  marketdata-data:
+  portfolio-data:
+  orders-data:
