@@ -1,16 +1,267 @@
-from fastapi import Depends, FastAPI
-from sqlalchemy import text
+import asyncio
+import logging
+from contextlib import asynccontextmanager
+from datetime import date
+
+from fastapi import Depends, FastAPI, HTTPException, Query
+from sqlalchemy import distinct, select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.db import Base, engine, get_session
+from app.config import COLLECT_INTERVAL_SECONDS, TWELVEDATA_API_KEY
+from app.db import Base, SessionLocal, engine, get_session
+from app.models import DailyPrice, WatchlistItem
+from app.schemas import (
+    AverageCloseOut,
+    CollectResultOut,
+    LatestCloseOut,
+    WatchlistIn,
+    WatchlistOut,
+)
+from app.twelvedata import (
+    fetch_daily_history_from_twelvedata,
+    fetch_eod_from_twelvedata,
+)
+from app.users import ensure_user_exists
 
-# TODO: importare i models qui prima di create_all
-Base.metadata.create_all(engine)
+logger = logging.getLogger("market-data")
 
-app = FastAPI(title="market-data")
+Base.metadata.create_all(engine)        # crea le tabelle mancanti all'avvio del servizio
+
+
+def upsert_daily_price(
+    session: Session,
+    symbol: str,
+    price_date: date,
+    close: float,
+) -> DailyPrice:
+    clean_symbol = symbol.strip().upper()
+    existing = session.scalars(
+        select(DailyPrice).where(
+            DailyPrice.symbol == clean_symbol,
+            DailyPrice.date == price_date,
+        )
+    ).first()
+
+    if existing is None:
+        existing = DailyPrice(symbol=clean_symbol, date=price_date, close=close)
+        session.add(existing)
+    else:
+        existing.close = close
+
+    session.commit()
+    session.refresh(existing)
+    return existing
+
+
+def collect_watchlist_prices(session: Session, days: int = 1) -> tuple[int, int]:
+    symbols = session.scalars(select(distinct(WatchlistItem.symbol))).all()
+    rows_saved = 0
+
+    for symbol in symbols:
+        if days <= 1:
+            eod = fetch_eod_from_twelvedata(symbol)
+            upsert_daily_price(session, eod["symbol"], eod["date"], eod["close"])
+            rows_saved += 1
+        else:
+            history = fetch_daily_history_from_twelvedata(symbol, days=days)
+            for row in history:
+                upsert_daily_price(session, row["symbol"], row["date"], row["close"])
+                rows_saved += 1
+
+    return len(symbols), rows_saved
+
+
+def _scheduled_collect_job() -> None:
+    if not TWELVEDATA_API_KEY:
+        return
+    with SessionLocal() as session:
+        try:
+            symbols_count, rows_count = collect_watchlist_prices(session, days=1)
+            logger.info(
+                "Daily collection completed: %d symbols, %d rows saved",
+                symbols_count,
+                rows_count,
+            )
+        except Exception as exc:
+            logger.warning("Daily collection skipped/failed: %s", exc)
+
+
+async def _daily_collector_loop() -> None:
+    while True:
+        await asyncio.to_thread(_scheduled_collect_job)
+        await asyncio.sleep(COLLECT_INTERVAL_SECONDS)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    task = asyncio.create_task(_daily_collector_loop())
+    try:
+        yield
+    finally:
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+
+
+app = FastAPI(title="market-data", lifespan=lifespan)
 
 
 @app.get("/health")
 def health(session: Session = Depends(get_session)):
-    session.execute(text("SELECT 1"))     # verifica anche la connessione al database
+    session.execute(text("SELECT 1"))   # verifica anche la connessione al database
     return {"service": "market-data", "status": "ok"}
+
+
+# --- WATCHLIST ---
+
+@app.post("/watchlist", response_model=WatchlistOut, status_code=201)
+def add_to_watchlist(
+    data: WatchlistIn,
+    session: Session = Depends(get_session),
+):
+    ensure_user_exists(data.email)
+
+    clean_symbol = data.symbol.strip().upper()
+    eod = fetch_eod_from_twelvedata(clean_symbol)
+    saved_price = upsert_daily_price(session, eod["symbol"], eod["date"], eod["close"])
+
+    item = WatchlistItem(user_email=data.email, symbol=eod["symbol"])
+    session.add(item)
+    try:
+        session.commit()
+    except IntegrityError:
+        session.rollback()
+        raise HTTPException(status_code=409, detail="symbol already in watchlist")
+
+    session.refresh(item)
+    return WatchlistOut(
+        id=item.id,
+        user_email=item.user_email,
+        symbol=item.symbol,
+        latest_close=saved_price.close,
+        latest_date=saved_price.date,
+    )
+
+
+@app.get("/watchlist/{email}", response_model=list[WatchlistOut])
+def get_watchlist(
+    email: str,
+    session: Session = Depends(get_session),
+):
+    ensure_user_exists(email)
+
+    items = session.scalars(
+        select(WatchlistItem)
+        .where(WatchlistItem.user_email == email)
+        .order_by(WatchlistItem.id)
+    ).all()
+
+    result: list[WatchlistOut] = []
+    for item in items:
+        latest = session.scalars(
+            select(DailyPrice)
+            .where(DailyPrice.symbol == item.symbol)
+            .order_by(DailyPrice.date.desc())
+        ).first()
+        result.append(
+            WatchlistOut(
+                id=item.id,
+                user_email=item.user_email,
+                symbol=item.symbol,
+                latest_close=latest.close if latest else None,
+                latest_date=latest.date if latest else None,
+            )
+        )
+    return result
+
+
+@app.delete("/watchlist/{email}/{symbol:path}", status_code=204)
+def remove_from_watchlist(
+    email: str,
+    symbol: str,
+    session: Session = Depends(get_session),
+):
+    ensure_user_exists(email)
+
+    clean_symbol = symbol.strip().upper()
+    item = session.scalars(
+        select(WatchlistItem).where(
+            WatchlistItem.user_email == email,
+            WatchlistItem.symbol == clean_symbol,
+        )
+    ).first()
+
+    if item is None:
+        raise HTTPException(status_code=404, detail="symbol not in watchlist")
+
+    session.delete(item)
+    session.commit()
+
+
+# --- RACCOLTA GIORNALIERA, ULTIMA CHIUSURA E MEDIA N GIORNI ---
+
+@app.post("/prices/collect", response_model=CollectResultOut)
+def trigger_collection(
+    days: int = Query(default=1, ge=1, le=30),
+    session: Session = Depends(get_session),
+):
+    symbols_count, rows_count = collect_watchlist_prices(session, days=days)
+    return CollectResultOut(
+        symbols_processed=symbols_count,
+        rows_saved=rows_count,
+    )
+
+
+@app.get("/prices/{symbol:path}/latest", response_model=LatestCloseOut)
+def get_latest_close(
+    symbol: str,
+    session: Session = Depends(get_session),
+):
+    clean_symbol = symbol.strip().upper()
+    latest = session.scalars(
+        select(DailyPrice)
+        .where(DailyPrice.symbol == clean_symbol)
+        .order_by(DailyPrice.date.desc())
+    ).first()
+
+    # Se il simbolo non è ancora stato raccolto (es. interrogato da orders), lo recupera al volo
+    if latest is None:
+        eod = fetch_eod_from_twelvedata(clean_symbol)
+        latest = upsert_daily_price(session, eod["symbol"], eod["date"], eod["close"])
+
+    return LatestCloseOut(
+        symbol=latest.symbol,
+        date=latest.date,
+        close=latest.close,
+    )
+
+
+@app.get("/prices/{symbol:path}/average", response_model=AverageCloseOut)
+def get_average_close(
+    symbol: str,
+    days: int = Query(default=5, ge=1, le=365),
+    session: Session = Depends(get_session),
+):
+    clean_symbol = symbol.strip().upper()
+    rows = session.scalars(
+        select(DailyPrice)
+        .where(DailyPrice.symbol == clean_symbol)
+        .order_by(DailyPrice.date.desc())
+        .limit(days)
+    ).all()
+
+    if not rows:
+        raise HTTPException(status_code=404, detail="no daily prices stored for symbol")
+
+    avg_close = round(sum(r.close for r in rows) / len(rows), 4)
+    return AverageCloseOut(
+        symbol=clean_symbol,
+        days_requested=days,
+        days_available=len(rows),
+        average_close=avg_close,
+        from_date=rows[-1].date,
+        to_date=rows[0].date,
+    )
