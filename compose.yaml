@@ -9,13 +9,14 @@ services:
       - "8001:8001"
     environment:
       DATABASE_URL: postgresql+psycopg://trading:${POSTGRES_PASSWORD}@db-users:5432/users
+      PORTFOLIO_URL: http://portfolio:8003
     networks:
       - default                          # con gli altri servizi, che lo chiamano
       - users-db                         # con il suo database
     depends_on:
       db-users:
         condition: service_healthy       # aspetta l'healthcheck di db-users
-    restart: on-failure                  # il database può ancora cadere dopo
+    restart: on-failure                  # il database può ancora cadere dopo              
 
   market-data:
     build: ./market-data

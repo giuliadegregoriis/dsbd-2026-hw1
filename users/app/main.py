@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.db import Base, engine, get_session
 from app.models import User
+from app.portfolio import ensure_no_portfolio
 from app.schemas import UserIn, UserOut
 
 Base.metadata.create_all(engine)        # crea le tabelle mancanti all'avvio del servizio
@@ -52,5 +53,8 @@ def delete_user(email: str, session: Session = Depends(get_session)):
     user = find_by_email(session, email)
     if user is None:
         raise HTTPException(status_code=404, detail="user not found")
+
+    ensure_no_portfolio(email)                  # impedisce la cancellazione se ha ancora un portafoglio
+
     session.delete(user)                        # una DELETE, al commit
     session.commit()
