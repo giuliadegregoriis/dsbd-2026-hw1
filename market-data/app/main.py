@@ -34,6 +34,10 @@ def upsert_daily_price(
     symbol: str,
     price_date: date,
     close: float,
+    open_price: float | None = None,
+    high: float | None = None,
+    low: float | None = None,
+    volume: int | None = None,
 ) -> DailyPrice:
     clean_symbol = symbol.strip().upper()
     existing = session.scalars(
@@ -44,10 +48,22 @@ def upsert_daily_price(
     ).first()
 
     if existing is None:
-        existing = DailyPrice(symbol=clean_symbol, date=price_date, close=close)
+        existing = DailyPrice(
+            symbol=clean_symbol,
+            date=price_date,
+            open=open_price,
+            high=high,
+            low=low,
+            close=close,
+            volume=volume,
+        )
         session.add(existing)
     else:
+        existing.open = open_price
+        existing.high = high
+        existing.low = low
         existing.close = close
+        existing.volume = volume
 
     session.commit()
     session.refresh(existing)
@@ -61,12 +77,30 @@ def collect_watchlist_prices(session: Session, days: int = 1) -> tuple[int, int]
     for symbol in symbols:
         if days <= 1:
             eod = fetch_eod_from_twelvedata(symbol)
-            upsert_daily_price(session, eod["symbol"], eod["date"], eod["close"])
+            upsert_daily_price(
+                session,
+                eod["symbol"],
+                eod["date"],
+                eod["close"],
+                open_price=eod["open"],
+                high=eod["high"],
+                low=eod["low"],
+                volume=eod["volume"],
+            )
             rows_saved += 1
         else:
             history = fetch_daily_history_from_twelvedata(symbol, days=days)
             for row in history:
-                upsert_daily_price(session, row["symbol"], row["date"], row["close"])
+                upsert_daily_price(
+                    session,
+                    row["symbol"],
+                    row["date"],
+                    row["close"],
+                    open_price=row["open"],
+                    high=row["high"],
+                    low=row["low"],
+                    volume=row["volume"],
+                )
                 rows_saved += 1
 
     return len(symbols), rows_saved
@@ -126,7 +160,16 @@ def add_to_watchlist(
 
     clean_symbol = data.symbol.strip().upper()
     eod = fetch_eod_from_twelvedata(clean_symbol)
-    saved_price = upsert_daily_price(session, eod["symbol"], eod["date"], eod["close"])
+    saved_price = upsert_daily_price(
+        session,
+        eod["symbol"],
+        eod["date"],
+        eod["close"],
+        open_price=eod["open"],
+        high=eod["high"],
+        low=eod["low"],
+        volume=eod["volume"],
+    )
 
     item = WatchlistItem(user_email=data.email, symbol=eod["symbol"])
     session.add(item)
@@ -230,12 +273,25 @@ def get_latest_close(
     # Se il simbolo non è ancora stato raccolto (es. interrogato da orders), lo recupera al volo
     if latest is None:
         eod = fetch_eod_from_twelvedata(clean_symbol)
-        latest = upsert_daily_price(session, eod["symbol"], eod["date"], eod["close"])
+        latest = upsert_daily_price(
+            session,
+            eod["symbol"],
+            eod["date"],
+            eod["close"],
+            open_price=eod["open"],
+            high=eod["high"],
+            low=eod["low"],
+            volume=eod["volume"],
+        )
 
     return LatestCloseOut(
         symbol=latest.symbol,
         date=latest.date,
+        open=latest.open,
+        high=latest.high,
+        low=latest.low,
         close=latest.close,
+        volume=latest.volume,
     )
 
 

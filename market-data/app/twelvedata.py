@@ -1,27 +1,48 @@
+import time
+from datetime import date
+
 import httpx
 from fastapi import HTTPException
 
-from app.config import TWELVEDATA_API_KEY, TWELVEDATA_BASE_URL
+from app.config import (
+    PAUSE,
+    REMOTE_ATTEMPTS,
+    REMOTE_TIMEOUT,
+    TWELVEDATA_API_KEY,
+    TWELVEDATA_BASE_URL,
+)
 
-# client HTTP verso Twelve Data
+# client HTTP verso Twelve Data (raccolta giornaliera OHLCV)
 
 
-def fetch_quote_from_twelvedata(symbol: str) -> dict:
+def fetch_daily_history_from_twelvedata(symbol: str, days: int = 1) -> list[dict]:
     if not TWELVEDATA_API_KEY:
         raise HTTPException(
             status_code=503,
             detail="TWELVEDATA_API_KEY is not configured",
         )
 
-    try:
-        response = httpx.get(
-            f"{TWELVEDATA_BASE_URL}/quote",
-            params={"symbol": symbol.upper(), "apikey": TWELVEDATA_API_KEY},
-            timeout=8.0,
-        )
-    except httpx.RequestError:
-        raise HTTPException(status_code=502, detail="twelvedata service unavailable")
+    clean_symbol = symbol.strip().upper()
+    response = None
+    for attempt in range(1, REMOTE_ATTEMPTS + 1):
+        try:
+            response = httpx.get(
+                f"{TWELVEDATA_BASE_URL}/time_series",
+                params={
+                    "symbol": clean_symbol,
+                    "interval": "1day",
+                    "outputsize": days,
+                    "apikey": TWELVEDATA_API_KEY,
+                },
+                timeout=REMOTE_TIMEOUT,
+            )
+            break
+        except httpx.TransportError:
+            if attempt == REMOTE_ATTEMPTS:
+                raise HTTPException(status_code=503, detail="twelvedata service unavailable")
+            time.sleep(PAUSE * attempt)
 
+    assert response is not None
     if response.status_code == 429:
         raise HTTPException(status_code=429, detail="twelvedata rate limit exceeded")
     if response.status_code >= 400:
@@ -29,7 +50,6 @@ def fetch_quote_from_twelvedata(symbol: str) -> dict:
 
     payload = response.json()
 
-    # Twelve Data segnala errori applicativi nel body JSON anche con HTTP 200
     if payload.get("status") == "error":
         code = payload.get("code")
         message = payload.get("message", "twelvedata error")
@@ -39,13 +59,27 @@ def fetch_quote_from_twelvedata(symbol: str) -> dict:
             raise HTTPException(status_code=429, detail=message)
         raise HTTPException(status_code=502, detail=message)
 
-    raw_price = payload.get("close") or payload.get("price")
-    if raw_price is None:
-        raise HTTPException(status_code=502, detail="missing price in twelvedata response")
+    values = payload.get("values") or []
+    if not values:
+        raise HTTPException(status_code=404, detail="no daily bars returned by twelvedata")
 
-    return {
-        "symbol": payload.get("symbol", symbol).upper(),
-        "name": payload.get("name", ""),
-        "currency": payload.get("currency", "USD"),
-        "price": float(raw_price),
-    }
+    meta_symbol = payload.get("meta", {}).get("symbol", clean_symbol).upper()
+    bars: list[dict] = []
+    for row in values:
+        raw_vol = row.get("volume")
+        bars.append(
+            {
+                "symbol": meta_symbol,
+                "date": date.fromisoformat(row["datetime"][:10]),
+                "open": float(row["open"]) if row.get("open") is not None else None,
+                "high": float(row["high"]) if row.get("high") is not None else None,
+                "low": float(row["low"]) if row.get("low") is not None else None,
+                "close": float(row["close"]),
+                "volume": int(float(raw_vol)) if raw_vol is not None else None,
+            }
+        )
+    return bars
+
+
+def fetch_eod_from_twelvedata(symbol: str) -> dict:
+    return fetch_daily_history_from_twelvedata(symbol, days=1)[0]

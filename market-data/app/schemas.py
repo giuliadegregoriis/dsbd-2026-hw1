@@ -1,18 +1,8 @@
-from datetime import datetime
-from pydantic import BaseModel, ConfigDict, Field
+from datetime import date
+
+from pydantic import BaseModel, Field
 
 # l'API: cosa un client invia e riceve
-
-
-class QuoteOut(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    symbol: str
-    name: str
-    currency: str
-    price: float
-    updated_at: datetime
-    source: str = "twelvedata"
 
 
 class WatchlistIn(BaseModel):
@@ -24,4 +14,29 @@ class WatchlistOut(BaseModel):
     id: int
     user_email: str
     symbol: str
-    price: float | None = None
+    latest_close: float | None = None
+    latest_date: date | None = None
+
+
+class CollectResultOut(BaseModel):
+    symbols_processed: int
+    rows_saved: int
+
+
+class LatestCloseOut(BaseModel):
+    symbol: str
+    date: date
+    open: float | None = None
+    high: float | None = None
+    low: float | None = None
+    close: float
+    volume: int | None = None
+
+
+class AverageCloseOut(BaseModel):
+    symbol: str
+    days_requested: int
+    days_available: int
+    average_close: float
+    from_date: date
+    to_date: date

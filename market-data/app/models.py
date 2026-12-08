@@ -1,23 +1,25 @@
-from datetime import datetime, timezone
+from datetime import date
 
-from sqlalchemy import DateTime, Float, String, UniqueConstraint
+from sqlalchemy import BigInteger, Date, Float, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
 
 
-class Quote(Base):
-    __tablename__ = "quotes"
+class DailyPrice(Base):
+    __tablename__ = "daily_prices"
+    __table_args__ = (
+        UniqueConstraint("symbol", "date", name="uq_daily_prices_symbol_date"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    symbol: Mapped[str] = mapped_column(String(32), unique=True, index=True)
-    name: Mapped[str] = mapped_column(String(128), default="")
-    currency: Mapped[str] = mapped_column(String(16), default="USD")
-    price: Mapped[float] = mapped_column(Float)
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        default=lambda: datetime.now(timezone.utc),
-    )
+    symbol: Mapped[str] = mapped_column(String(32), index=True)
+    date: Mapped[date] = mapped_column(Date, index=True)
+    open: Mapped[float | None] = mapped_column(Float, nullable=True)
+    high: Mapped[float | None] = mapped_column(Float, nullable=True)
+    low: Mapped[float | None] = mapped_column(Float, nullable=True)
+    close: Mapped[float] = mapped_column(Float)
+    volume: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
 
 
 class WatchlistItem(Base):

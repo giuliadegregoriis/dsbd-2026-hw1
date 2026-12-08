@@ -1,15 +1,20 @@
-# L'immagine base: Debian con Python 3.11
-FROM python:3.11-slim
+FROM python:3.12-slim
 
-# La cartella dove girano le istruzioni successive e il servizio
 WORKDIR /app
 
-# La lista dei pacchetti, poi i pacchetti
 COPY requirements.txt .
-RUN pip install -r requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt
 
-# Il codice del servizio
-COPY app/ app/
+COPY proto ./proto
+COPY app ./app
 
-# Il processo che il container avvia
+RUN python -m grpc_tools.protoc \
+    -I./proto \
+    --python_out=./app \
+    --grpc_python_out=./app \
+    ./proto/portfolio.proto \
+    && sed -i 's/^import portfolio_pb2/from app import portfolio_pb2/' ./app/portfolio_pb2_grpc.py
+
+EXPOSE 8004
+
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8004"]
