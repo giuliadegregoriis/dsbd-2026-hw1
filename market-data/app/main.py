@@ -1,14 +1,20 @@
 import asyncio
 import logging
 from contextlib import asynccontextmanager
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import Depends, FastAPI, HTTPException, Query
 from sqlalchemy import distinct, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.config import COLLECT_INTERVAL_SECONDS, TWELVEDATA_API_KEY
+from app.config import (
+    COLLECT_HOUR,
+    COLLECT_MINUTE,
+    COLLECT_TIMEZONE,
+    TWELVEDATA_API_KEY,
+)
 from app.db import Base, SessionLocal, engine, get_session
 from app.models import DailyPrice, WatchlistItem
 from app.schemas import (
@@ -106,6 +112,23 @@ def collect_watchlist_prices(session: Session, days: int = 1) -> tuple[int, int]
     return len(symbols), rows_saved
 
 
+def _seconds_until_next_run(
+    hour: int = COLLECT_HOUR,
+    minute: int = COLLECT_MINUTE,
+    tz_name: str = COLLECT_TIMEZONE,
+) -> float:
+    try:
+        tz = ZoneInfo(tz_name)
+    except ZoneInfoNotFoundError:
+        tz = timezone(timedelta(hours=1))
+
+    now = datetime.now(tz)
+    target = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    if target <= now:
+        target += timedelta(days=1)
+    return (target - now).total_seconds()
+
+
 def _scheduled_collect_job() -> None:
     if not TWELVEDATA_API_KEY:
         return
@@ -123,8 +146,10 @@ def _scheduled_collect_job() -> None:
 
 async def _daily_collector_loop() -> None:
     while True:
+        wait_seconds = _seconds_until_next_run()
+        logger.info("Next scheduled NYSE close collection in %.0f seconds", wait_seconds)
+        await asyncio.sleep(wait_seconds)
         await asyncio.to_thread(_scheduled_collect_job)
-        await asyncio.sleep(COLLECT_INTERVAL_SECONDS)
 
 
 @asynccontextmanager
@@ -159,19 +184,34 @@ def add_to_watchlist(
     ensure_user_exists(data.email)
 
     clean_symbol = data.symbol.strip().upper()
-    eod = fetch_eod_from_twelvedata(clean_symbol)
-    saved_price = upsert_daily_price(
-        session,
-        eod["symbol"],
-        eod["date"],
-        eod["close"],
-        open_price=eod["open"],
-        high=eod["high"],
-        low=eod["low"],
-        volume=eod["volume"],
-    )
+    existing_item = session.scalars(
+        select(WatchlistItem).where(
+            WatchlistItem.user_email == data.email,
+            WatchlistItem.symbol == clean_symbol,
+        )
+    ).first()
+    if existing_item is not None:
+        raise HTTPException(status_code=409, detail="symbol already in watchlist")
 
-    item = WatchlistItem(user_email=data.email, symbol=eod["symbol"])
+    history = fetch_daily_history_from_twelvedata(clean_symbol, days=30)
+    saved_prices: list[DailyPrice] = []
+    for row in history:
+        saved_prices.append(
+            upsert_daily_price(
+                session,
+                row["symbol"],
+                row["date"],
+                row["close"],
+                open_price=row["open"],
+                high=row["high"],
+                low=row["low"],
+                volume=row["volume"],
+            )
+        )
+
+    latest_price = max(saved_prices, key=lambda p: p.date)
+
+    item = WatchlistItem(user_email=data.email, symbol=latest_price.symbol)
     session.add(item)
     try:
         session.commit()
@@ -184,8 +224,8 @@ def add_to_watchlist(
         id=item.id,
         user_email=item.user_email,
         symbol=item.symbol,
-        latest_close=saved_price.close,
-        latest_date=saved_price.date,
+        latest_close=latest_price.close,
+        latest_date=latest_price.date,
     )
 
 
@@ -270,19 +310,8 @@ def get_latest_close(
         .order_by(DailyPrice.date.desc())
     ).first()
 
-    # Se il simbolo non è ancora stato raccolto (es. interrogato da orders), lo recupera al volo
     if latest is None:
-        eod = fetch_eod_from_twelvedata(clean_symbol)
-        latest = upsert_daily_price(
-            session,
-            eod["symbol"],
-            eod["date"],
-            eod["close"],
-            open_price=eod["open"],
-            high=eod["high"],
-            low=eod["low"],
-            volume=eod["volume"],
-        )
+        raise HTTPException(status_code=404, detail="no daily prices stored for symbol")
 
     return LatestCloseOut(
         symbol=latest.symbol,

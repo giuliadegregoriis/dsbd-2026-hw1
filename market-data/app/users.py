@@ -23,5 +23,11 @@ def ensure_user_exists(email: str) -> None:
 
         if response.status_code == 404:
             raise HTTPException(status_code=404, detail="unknown user")
-        response.raise_for_status()
+        if response.status_code >= 500:
+            if attempt == REMOTE_ATTEMPTS:
+                raise HTTPException(status_code=503, detail="users unavailable")
+            time.sleep(PAUSE * attempt)
+            continue
+        if response.status_code >= 400:
+            raise HTTPException(status_code=502, detail=f"users error: {response.status_code}")
         return

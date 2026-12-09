@@ -20,8 +20,17 @@ def get_latest_price(symbol: str) -> dict | None:
                 raise HTTPException(status_code=503, detail="market-data unavailable")
             time.sleep(PAUSE * attempt)
             continue
+
         if response.status_code == 404:
             return None
-        response.raise_for_status()
+        if response.status_code == 429:
+            raise HTTPException(status_code=429, detail="market-data rate limit exceeded")
+        if response.status_code >= 500:
+            if attempt == REMOTE_ATTEMPTS:
+                raise HTTPException(status_code=503, detail="market-data unavailable")
+            time.sleep(PAUSE * attempt)
+            continue
+        if response.status_code >= 400:
+            raise HTTPException(status_code=502, detail=f"market-data error: {response.status_code}")
         return response.json()
     return None
