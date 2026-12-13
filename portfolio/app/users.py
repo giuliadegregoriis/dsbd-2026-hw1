@@ -5,7 +5,6 @@ from fastapi import HTTPException
 
 from app.config import PAUSE, USERS_ATTEMPTS, USERS_TIMEOUT, USERS_URL
 
-# client HTTP verso users (stessa logica di catalogue.py)
 
 
 def ensure_user_exists(email: str) -> None:

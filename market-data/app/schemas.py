@@ -2,7 +2,6 @@ from datetime import date
 
 from pydantic import BaseModel, Field
 
-# l'API: cosa un client invia e riceve
 
 
 class WatchlistIn(BaseModel):

@@ -6,7 +6,7 @@ from fastapi import HTTPException
 from app import portfolio_pb2, portfolio_pb2_grpc
 from app.config import PAUSE, PORTFOLIO_GRPC_ADDR, REMOTE_ATTEMPTS, REMOTE_TIMEOUT
 
-# the gRPC call to portfolio: applies an order to cash and symbol positions
+
 
 
 def apply_order(

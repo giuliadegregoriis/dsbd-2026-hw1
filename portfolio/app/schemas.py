@@ -1,6 +1,6 @@
 from pydantic import BaseModel, ConfigDict, Field
 
-# l'API: cosa un client invia e riceve
+
 
 
 class PortfolioIn(BaseModel):

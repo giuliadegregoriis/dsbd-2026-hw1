@@ -32,7 +32,7 @@ from app.users import ensure_user_exists
 
 logger = logging.getLogger("market-data")
 
-Base.metadata.create_all(engine)        # crea le tabelle mancanti all'avvio del servizio
+Base.metadata.create_all(engine)       
 
 
 def upsert_daily_price(
@@ -174,7 +174,7 @@ def health(session: Session = Depends(get_session)):
     return {"service": "market-data", "status": "ok"}
 
 
-# --- WATCHLIST ---
+# WATCHLIST 
 
 @app.post("/watchlist", response_model=WatchlistOut, status_code=201)
 def add_to_watchlist(
@@ -284,7 +284,7 @@ def remove_from_watchlist(
     session.commit()
 
 
-# --- RACCOLTA GIORNALIERA, ULTIMA CHIUSURA E MEDIA N GIORNI ---
+# RACCOLTA GIORNALIERA, ULTIMA CHIUSURA E MEDIA N GIORNI 
 
 @app.post("/prices/collect", response_model=CollectResultOut)
 def trigger_collection(

@@ -5,7 +5,7 @@ from fastapi import HTTPException
 
 from app.config import PAUSE, REMOTE_ATTEMPTS, REMOTE_TIMEOUT, USERS_URL
 
-# la chiamata a users: l'unico modo in cui market-data verifica che l'utente esista
+
 
 
 def ensure_user_exists(email: str) -> None:

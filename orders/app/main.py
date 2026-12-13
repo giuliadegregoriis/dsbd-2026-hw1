@@ -52,7 +52,7 @@ def create_order(
     done = find_by_key(session, idempotency_key)
     if done is not None:
         return done
-    session.close()                     # the read is over: no connection during remote calls
+    session.close()                     
 
     if not user_exists(data.user_email):
         raise HTTPException(status_code=404, detail="unknown user")

@@ -15,8 +15,7 @@ from app.users import ensure_user_exists
 
 logger = logging.getLogger("portfolio")
 
-Base.metadata.create_all(engine)        # crea le tabelle mancanti all'avvio del servizio
-
+Base.metadata.create_all(engine)        
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -48,7 +47,7 @@ def _to_portfolio_out(portfolio: Portfolio) -> PortfolioOut:
 
 @app.get("/health")
 def health(session: Session = Depends(get_session)):
-    session.execute(text("SELECT 1"))   # verifica anche la connessione al database
+    session.execute(text("SELECT 1"))  
     return {"service": "portfolio", "status": "ok"}
 
 
@@ -57,7 +56,7 @@ def create_portfolio(
     data: PortfolioIn,
     session: Session = Depends(get_session),
 ):
-    session.close()                     # rilascia la connessione DB prima della chiamata remota
+    session.close()                    
     ensure_user_exists(data.email)
 
     portfolio = Portfolio(user_email=data.email, cash=INITIAL_CASH)

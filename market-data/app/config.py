@@ -1,6 +1,6 @@
 import os
 
-# la configurazione di market-data: il suo database, dove sta users, la fonte esterna
+
 
 DATABASE_URL = os.environ.get(
     "DATABASE_URL",

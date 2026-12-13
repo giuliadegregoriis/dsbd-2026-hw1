@@ -5,7 +5,7 @@ from fastapi import HTTPException
 
 from app.config import MARKETDATA_URL, PAUSE, REMOTE_ATTEMPTS, REMOTE_TIMEOUT
 
-# the call to market-data: the only way orders reads the latest close price
+
 
 
 def get_latest_price(symbol: str) -> dict | None:

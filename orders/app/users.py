@@ -5,7 +5,6 @@ from fastapi import HTTPException
 
 from app.config import PAUSE, REMOTE_ATTEMPTS, REMOTE_TIMEOUT, USERS_URL
 
-# the call to users: the only way orders checks if a user exists
 
 
 def user_exists(email: str) -> bool:

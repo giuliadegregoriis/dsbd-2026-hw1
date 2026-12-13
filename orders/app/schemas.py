@@ -3,7 +3,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-# the API: what a client sends and receives
+
 
 
 class OrderIn(BaseModel):

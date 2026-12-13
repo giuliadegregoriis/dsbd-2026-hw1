@@ -18,14 +18,14 @@ def apply_order_tx(
     clean_symbol = symbol.strip().upper()
     clean_side = side.strip().upper()
 
-    # 1. Controllo idempotenza: se l'ordine è già stato processato, restituisce l'esito salvato
+    # 1
     existing = session.scalars(
         select(AppliedOrder).where(AppliedOrder.order_id == clean_order_id)
     ).first()
     if existing is not None:
         return existing
 
-    # 2. Lock pessimistico sul portafoglio per serializzare ordini concorrenti dello stesso utente
+    # 2
     portfolio = session.scalars(
         select(Portfolio)
         .where(Portfolio.user_email == user_email)
@@ -60,7 +60,7 @@ def apply_order_tx(
     current_qty = position.quantity if position is not None else 0
     total_amount = round(quantity * price, 4)
 
-    # 3. Verifica delle condizioni e aggiornamento saldi (invarianti 1 e 3)
+    # 3
     if clean_side == "BUY":
         if portfolio.cash < total_amount:
             record = AppliedOrder(

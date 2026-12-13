@@ -3,7 +3,7 @@ from fastapi import HTTPException
 
 from app.config import PORTFOLIO_URL
 
-# client HTTP verso portfolio
+
 
 
 def ensure_no_portfolio(email: str) -> None:

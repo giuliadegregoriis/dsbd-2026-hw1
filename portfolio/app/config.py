@@ -1,6 +1,6 @@
 import os
 
-# la configurazione di portfolio: il suo database, dove sta users, la porta gRPC
+
 
 DATABASE_URL = os.environ.get(
     "DATABASE_URL",

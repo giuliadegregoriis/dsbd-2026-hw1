@@ -12,7 +12,7 @@ from app.config import (
     TWELVEDATA_BASE_URL,
 )
 
-# client HTTP verso Twelve Data (raccolta giornaliera OHLCV)
+
 
 
 def fetch_daily_history_from_twelvedata(symbol: str, days: int = 1) -> list[dict]:

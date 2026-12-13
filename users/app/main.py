@@ -8,7 +8,7 @@ from app.models import User
 from app.portfolio import ensure_no_portfolio
 from app.schemas import UserIn, UserOut
 
-Base.metadata.create_all(engine)        # crea le tabelle mancanti all'avvio del servizio
+Base.metadata.create_all(engine)      
 
 app = FastAPI(title="users")
 
@@ -19,17 +19,17 @@ def find_by_email(session: Session, email: str) -> User | None:
 
 @app.get("/health")
 def health(session: Session = Depends(get_session)):
-    session.execute(text("SELECT 1"))   # verifica anche la connessione al database
+    session.execute(text("SELECT 1"))  
     return {"service": "users", "status": "ok"}
 
 
 @app.post("/users", response_model=UserOut, status_code=201)
 def create_user(data: UserIn, session: Session = Depends(get_session)):
-    user = User(**data.model_dump())            # una riga, dai dati della richiesta
+    user = User(**data.model_dump())           
     session.add(user)
     try:
-        session.commit()                        # una INSERT, in una transazione locale
-    except IntegrityError:                      # il vincolo unique ha rifiutato la riga
+        session.commit()
+    except IntegrityError:                      
         session.rollback()
         raise HTTPException(status_code=409, detail="email already registered")
     return user
@@ -54,7 +54,7 @@ def delete_user(email: str, session: Session = Depends(get_session)):
     if user is None:
         raise HTTPException(status_code=404, detail="user not found")
 
-    ensure_no_portfolio(email)                  # impedisce la cancellazione se ha ancora un portafoglio
+    ensure_no_portfolio(email)                  
 
-    session.delete(user)                        # una DELETE, al commit
+    session.delete(user)                        
     session.commit()
