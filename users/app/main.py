@@ -42,7 +42,7 @@ def list_users(session: Session = Depends(get_session)):
 
 @app.get("/users/{email}", response_model=UserOut)
 def get_user(email: str, session: Session = Depends(get_session)):
-    user = find_by_email(session, email)        # SELECT ... WHERE email = ?
+    user = find_by_email(session, email)       
     if user is None:
         raise HTTPException(status_code=404, detail="user not found")
     return user
