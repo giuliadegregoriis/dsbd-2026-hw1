@@ -7,7 +7,6 @@ from app.config import PAUSE, REMOTE_ATTEMPTS, REMOTE_TIMEOUT, USERS_URL
 
 
 
-
 def ensure_user_exists(email: str) -> None:
     for attempt in range(1, REMOTE_ATTEMPTS + 1):
         try:

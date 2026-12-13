@@ -13,8 +13,7 @@ from app.portfolio_client import apply_order
 from app.schemas import OrderIn, OrderOut
 from app.users import user_exists
 
-Base.metadata.create_all(engine)        # creates the missing tables when the service starts
-
+Base.metadata.create_all(engine)        
 app = FastAPI(title="orders")
 
 
