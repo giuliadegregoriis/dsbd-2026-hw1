@@ -311,7 +311,20 @@ def get_latest_close(
     ).first()
 
     if latest is None:
-        raise HTTPException(status_code=404, detail="no daily prices stored for symbol")
+        if not TWELVEDATA_API_KEY:
+            raise HTTPException(status_code=404, detail="no daily prices stored for symbol")
+
+        eod = fetch_eod_from_twelvedata(clean_symbol)
+        latest = upsert_daily_price(
+            session,
+            eod["symbol"],
+            eod["date"],
+            eod["close"],
+            open_price=eod["open"],
+            high=eod["high"],
+            low=eod["low"],
+            volume=eod["volume"],
+        )
 
     return LatestCloseOut(
         symbol=latest.symbol,

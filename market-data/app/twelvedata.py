@@ -36,28 +36,40 @@ def fetch_daily_history_from_twelvedata(symbol: str, days: int = 1) -> list[dict
                 },
                 timeout=REMOTE_TIMEOUT,
             )
-            break
         except httpx.TransportError:
             if attempt == REMOTE_ATTEMPTS:
                 raise HTTPException(status_code=503, detail="twelvedata service unavailable")
             time.sleep(PAUSE * attempt)
+            continue
+
+        if response.status_code >= 500:
+            if attempt == REMOTE_ATTEMPTS:
+                raise HTTPException(status_code=503, detail="twelvedata service unavailable")
+            time.sleep(PAUSE * attempt)
+            continue
+        break
 
     assert response is not None
+    try:
+        payload = response.json()
+    except ValueError:
+        payload = {}
+
+    if isinstance(payload, dict) and payload.get("status") == "error":
+        code = payload.get("code")
+        message = payload.get("message", "twelvedata error")
+        if code in (400, 404) or response.status_code in (400, 404):
+            raise HTTPException(status_code=404, detail=f"symbol not found: {message}")
+        if code == 429 or response.status_code == 429:
+            raise HTTPException(status_code=429, detail=message)
+        raise HTTPException(status_code=502, detail=message)
+
+    if response.status_code in (400, 404):
+        raise HTTPException(status_code=404, detail="symbol not found")
     if response.status_code == 429:
         raise HTTPException(status_code=429, detail="twelvedata rate limit exceeded")
     if response.status_code >= 400:
         raise HTTPException(status_code=502, detail="twelvedata upstream error")
-
-    payload = response.json()
-
-    if payload.get("status") == "error":
-        code = payload.get("code")
-        message = payload.get("message", "twelvedata error")
-        if code in (400, 404):
-            raise HTTPException(status_code=404, detail=f"symbol not found: {message}")
-        if code == 429:
-            raise HTTPException(status_code=429, detail=message)
-        raise HTTPException(status_code=502, detail=message)
 
     values = payload.get("values") or []
     if not values:
@@ -79,7 +91,6 @@ def fetch_daily_history_from_twelvedata(symbol: str, days: int = 1) -> list[dict
             }
         )
     return bars
-
 
 def fetch_eod_from_twelvedata(symbol: str) -> dict:
     return fetch_daily_history_from_twelvedata(symbol, days=1)[0]
