@@ -1,6 +1,5 @@
 import os
 
-# la configurazione di users, letta dall'ambiente all'avvio
 
 DATABASE_URL = os.environ.get(
     "DATABASE_URL",
